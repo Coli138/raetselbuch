@@ -773,10 +773,26 @@ const meer = () => MEERORTE.map(([b, x, y, g, sp], i) => {
   const k = g / 40;
   return `<g transform="translate(${x - g / 2} ${y - g / 2}) scale(${k})"><g class="wipp" style="animation-delay:${-(i * .37 % 3).toFixed(2)}s">${sp ? `<g transform="translate(40 0) scale(-1 1)">${MEER[b]}</g>` : MEER[b]}</g></g>`;
 }).join('');
+// Inseln, die in den Kartendaten fehlen: Umrisse in Länge und Breite, leicht vergrössert, damit man sie sieht.
+// Sie gehören zum Pfad ihres Landes und werden mit ihm zusammen gewählt.
+const rund = (lon, lat, r) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => [lon + r * Math.cos(i * Math.PI / 4), lat + r * .9 * Math.sin(i * Math.PI / 4)]);
+const INSELN = { Spanien: [ // Kanarische Inseln
+  [[-13.87, 28.86], [-13.75, 29.08], [-13.5, 29.23], [-13.42, 29.12], [-13.48, 28.95], [-13.7, 28.86]], // Lanzarote
+  [[-14.5, 28.07], [-14.22, 28.2], [-14.02, 28.7], [-13.87, 28.75], [-13.82, 28.4], [-13.95, 28.2], [-14.3, 28.05]], // Fuerteventura
+  rund(-15.6, 27.96, .27), // Gran Canaria
+  [[-16.92, 28.35], [-16.5, 28.42], [-16.12, 28.58], [-16.25, 28.3], [-16.45, 28.02], [-16.68, 28]], // Teneriffa
+  rund(-17.23, 28.12, .13), // La Gomera
+  [[-17.92, 28.84], [-17.76, 28.82], [-17.73, 28.6], [-17.84, 28.45], [-17.95, 28.6]], // La Palma
+  [[-18.16, 27.72], [-18, 27.85], [-17.9, 27.8], [-17.97, 27.65]] // El Hierro
+] };
+const inseln = name => (INSELN[name] || []).map(r => {
+  const mx = r.reduce((a, q) => a + q[0], 0) / r.length, my = r.reduce((a, q) => a + q[1], 0) / r.length;
+  return 'M' + r.map(([lon, lat]) => `${((mx + (lon - mx) * 1.4 + 180) * 2).toFixed(2)} ${(209.9 - 2.5 * (my + (lat - my) * 1.4)).toFixed(2)}`).join('L') + 'Z';
+}).join('');
 function openWelt() {
   home.hidden = true; welt.hidden = false;
   if (!karte.firstChild) karte.innerHTML = svg(
-    `<g class="meer">${meer()}</g><clipPath id="wrand"><rect width="${WELT.w}" height="${WELT.h}"/></clipPath><g clip-path="url(#wrand)">${WELT.l.map((c, i) => `<path data-i="${i}" d="${c[3]}" fill="${c[2] === 4 ? GRAU : C[WFARBE[c[2]]]}"/>`).join('')}</g>` +
+    `<g class="meer">${meer()}</g><clipPath id="wrand"><rect width="${WELT.w}" height="${WELT.h}"/></clipPath><g clip-path="url(#wrand)">${WELT.l.map((c, i) => `<path data-i="${i}" d="${c[3]}${inseln(c[0])}" fill="${c[2] === 4 ? GRAU : C[WFARBE[c[2]]]}"/>`).join('')}</g>` +
     WELT.p.map((c, i) => `<circle data-p="${i}" cx="${c[2]}" cy="${c[3]}" r="3"/>`).join(''), '', `0 0 ${WELT.w} ${WELT.h}`);
   sicht(0, 0, 1e9);
 }

@@ -1,5 +1,5 @@
 // Bei jeder Änderung an der App die Version hochzählen, damit das iPad die neuen Dateien holt.
-const CACHE = 'raetselbuch-v9';
+const CACHE = 'raetselbuch-v10';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'welt.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png'];
 
 // Aufnahmen und Flaggen der Weltkarte: eine Datei je Land und Kleinstaat.

@@ -725,7 +725,7 @@ function sicht(x, y, w) {
   s.setAttribute('viewBox', `${wv[0]} ${wv[1]} ${w} ${h}`);
   // Die Punkte der Kleinstaaten bleiben auf dem Bildschirm gleich gross
   const k = w / r.width;
-  s.querySelectorAll('circle').forEach(c => { c.setAttribute('r', 8 * k); c.setAttribute('stroke-width', 2.5 * k); });
+  s.querySelectorAll('circle[data-p]').forEach(c => { c.setAttribute('r', 8 * k); c.setAttribute('stroke-width', 2.5 * k); });
 }
 function zoom(f, cx, cy) {
   const r = karte.getBoundingClientRect(), k = wv[2] / r.width, mx = wv[0] + (cx - r.left) * k, my = wv[1] + (cy - r.top) * k;
@@ -744,10 +744,39 @@ function waehle(n) {
   wkey = n.dataset.p != null ? 'p' + n.dataset.p : 'l' + n.dataset.i;
   sage(wkey, wtext);
 }
+// Schiffe und Tiere im Meer: gezeichnet in einem Feld von 40 × 40, reine Zierde (nicht antippbar)
+const wstrich = (d, f, w) => `<path d="${d}" fill="none" stroke="${f}" stroke-width="${w}" stroke-linecap="round"/>`;
+const MEER = {
+  segler: `<path d="M4 26H36L31 34H9Z" fill="${T}"/>` + box(19, 5, 2, 21, T) + `<path d="M22 7L35 23H22Z" fill="${C.rot}"/><path d="M18 11L8 23H18Z" fill="${P}"/>`,
+  dampfer: `<path d="M2 26H38L33 34H7Z" fill="${C.rot}"/>` + box(9, 19, 22, 7, P) + box(14, 9, 6, 10, T) + box(23, 12, 5, 7, C.gelb) + `<circle cx="18" cy="5" r="3" fill="${P}"/><circle cx="25" cy="2.5" r="2" fill="${P}"/>`,
+  wal: `<path d="M3 29A15 13 0 0 1 33 29Z" fill="${C.blau}"/><path d="M30 29L37 17L40 29Z" fill="${C.blau}"/><circle cx="10" cy="24" r="1.6" fill="${P}"/>` + wstrich('M15 14V8M15 8Q11 3 8 7M15 8Q19 3 22 7', P, 1.8),
+  krake: ['M12 20Q5 26 10 35', 'M17 23Q13 30 17 37', 'M23 23Q27 30 23 37', 'M28 20Q35 26 30 35'].map(d => wstrich(d, C.rot, 3.6)).join('') +
+    `<circle cx="20" cy="14" r="11" fill="${C.rot}"/><circle cx="16" cy="13" r="2.8" fill="${P}"/><circle cx="24" cy="13" r="2.8" fill="${P}"/><circle cx="16.6" cy="13.4" r="1.2" fill="${T}"/><circle cx="24.6" cy="13.4" r="1.2" fill="${T}"/>`,
+  fisch: `<ellipse cx="17" cy="20" rx="13" ry="8" fill="${C.gelb}"/><path d="M27 20L38 12V28Z" fill="${C.gelb}"/><circle cx="10" cy="18" r="1.7" fill="${T}"/>`,
+  hai: `<path d="M11 30Q15 12 28 7Q25 20 30 30Z" fill="${T}"/>` + wstrich('M3 31Q8 27 13 31T23 31T33 31T38 30', P, 2),
+  kroete: `<path d="M12 24L7 32H16Z" fill="${C.gruen}"/><path d="M26 24L24 32H32Z" fill="${C.gruen}"/><circle cx="35" cy="21" r="4" fill="${C.gruen}"/><path d="M6 25A13 12 0 0 1 32 25Z" fill="${C.gruen}"/>` + box(16, 17, 6, 4, C.gelb) + `<circle cx="36.4" cy="20" r="1" fill="${T}"/>`,
+  eisberg: `<path d="M3 33L14 7L20 18L26 12L37 33Z" fill="${P}"/><path d="M14 7L20 18L17 33H3Z" fill="#dfe9f3"/>`,
+  welle: wstrich('M6 20Q11 15 16 20T26 20T36 20', P, 2)
+};
+// [Bild, x, y, Grösse, gespiegelt]
+const MEERORTE = [
+  ['segler', 285, 128, 26], ['dampfer', 500, 252, 28, 1], ['segler', 52, 138, 24, 1], ['dampfer', 40, 95, 22],
+  ['wal', 80, 242, 30], ['wal', 318, 272, 28, 1], ['wal', 610, 312, 26],
+  ['krake', 140, 296, 28], ['krake', 452, 302, 24],
+  ['fisch', 286, 192, 20], ['fisch', 172, 206, 18, 1], ['fisch', 505, 332, 18], ['fisch', 540, 216, 16, 1],
+  ['hai', 400, 322, 22], ['hai', 30, 196, 22, 1], ['kroete', 330, 215, 20], ['kroete', 694, 150, 20, 1],
+  ['eisberg', 270, 336, 24], ['eisberg', 560, 340, 20], ['eisberg', 60, 334, 22],
+  ['welle', 120, 170, 22], ['welle', 180, 260, 22], ['welle', 300, 158, 22], ['welle', 360, 300, 22], ['welle', 520, 300, 22],
+  ['welle', 20, 280, 22], ['welle', 190, 330, 22], ['welle', 660, 125, 22], ['welle', 100, 110, 22], ['welle', 572, 272, 22]
+];
+const meer = () => MEERORTE.map(([b, x, y, g, sp], i) => {
+  const k = g / 40;
+  return `<g transform="translate(${x - g / 2} ${y - g / 2}) scale(${k})"><g class="wipp" style="animation-delay:${-(i * .37 % 3).toFixed(2)}s">${sp ? `<g transform="translate(40 0) scale(-1 1)">${MEER[b]}</g>` : MEER[b]}</g></g>`;
+}).join('');
 function openWelt() {
   home.hidden = true; welt.hidden = false;
   if (!karte.firstChild) karte.innerHTML = svg(
-    `<clipPath id="wrand"><rect width="${WELT.w}" height="${WELT.h}"/></clipPath><g clip-path="url(#wrand)">${WELT.l.map((c, i) => `<path data-i="${i}" d="${c[3]}" fill="${c[2] === 4 ? GRAU : C[WFARBE[c[2]]]}"/>`).join('')}</g>` +
+    `<g class="meer">${meer()}</g><clipPath id="wrand"><rect width="${WELT.w}" height="${WELT.h}"/></clipPath><g clip-path="url(#wrand)">${WELT.l.map((c, i) => `<path data-i="${i}" d="${c[3]}" fill="${c[2] === 4 ? GRAU : C[WFARBE[c[2]]]}"/>`).join('')}</g>` +
     WELT.p.map((c, i) => `<circle data-p="${i}" cx="${c[2]}" cy="${c[3]}" r="3"/>`).join(''), '', `0 0 ${WELT.w} ${WELT.h}`);
   sicht(0, 0, 1e9);
 }

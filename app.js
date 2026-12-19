@@ -514,63 +514,123 @@ function start(m) {
   nextPuzzle();
 }
 
-/* ---------- Bauen: Gleise, Strassen und Stadt frei auf ein Raster legen, dann fahren Lok und Autos ---------- */
+/* ---------- Bauen: Gleise, Strassen, Wasser, Stadt und Natur frei auf ein Raster legen; dann fahren Züge, Autos, Schiffe und Flieger ---------- */
 // Seiten eines Feldes: 0 oben, 1 rechts, 2 unten, 3 links. Jedes Teil ist für Drehung 0 gezeichnet.
-const BW = 12, BH = 8, GRAU = '#b9b5aa';
+const BW = 16, BH = 10, BPLAETZE = 6, GRAU = '#b9b5aa';
 const linie = (d, f, w, extra) => `<path d="${d}" fill="none" stroke="${f}" stroke-width="${w}"${extra || ''}/>`;
+const kreis = (x, y, r, f) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`;
+const klein = (bild, x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})">${bild}</g>`;
+const stand = s => `<g class="nurstand">${s}</g>`; // nur sichtbar, solange nichts fährt
 const SCHWELLEN = [10, 30, 50, 70, 90].map(x => `M${x} 36V64`).join('');
 const BOGEN = 'M0 50A50 50 0 0 1 50 100';
 const BOGENSCHWELLEN = [-75, -45, -15].map(g => { const a = g * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return `M${36 * c} ${100 + 36 * s}L${64 * c} ${100 + 64 * s}`; }).join('');
 const gleis = f => linie(SCHWELLEN, f || T, 5) + linie('M0 50H100', f || T, 7);
 const gleisbogen = f => linie(BOGENSCHWELLEN, f || T, 5) + linie(BOGEN, f || T, 7);
+const hoch = s => `<g transform="translate(0 100) scale(1 -1)">${s}</g>`;
 const strich = ' stroke-dasharray="12 13" stroke-dashoffset="6"';
+const fahrbahn = linie('M0 50H100', T, 40) + linie('M0 50H100', P, 4, strich);
 const fenster = (xs, ys, w, h) => ys.flatMap(y => xs.map(x => box(x, y, w, h, P))).join('');
+const MEERFELD = box(0, 0, 100, 100, C.blau), WELLEN = linie('M12 30H48M52 60H88M20 84H44', P, 5);
+const ALLE = [[3, 1], [0, 2], [3, 0], [0, 1], [1, 2], [2, 3]];
 const TEILE = {
+  // Schiene
   gerade: { gleis: [[3, 1]], bild: () => gleis() },
   kurve: { gleis: [[3, 2]], bild: () => gleisbogen() },
   kreuzung: { gleis: [[3, 1], [0, 2]], bild: () => gleis() + `<g transform="rotate(90 50 50)">${gleis()}</g>` },
-  // Weiche: von links kommend geht es je nach Stellung geradeaus oder nach unten
-  weiche: { gleis: [[3, 1], [3, 2]], weiche: true, bild: s => s ? gleis(GRAU) + gleisbogen() : gleisbogen(GRAU) + gleis() },
-  bahnhof: { gleis: [[3, 1]], bild: () => box(8, 6, 84, 22, C.gelb) + box(8, 0, 84, 8, T) + box(40, 10, 20, 14, C.rot) + gleis() },
+  // Weichen: von links kommend geht es je nach Stellung geradeaus oder zur Seite (abzweig)
+  weiche: { gleis: [[3, 1], [3, 2]], abzweig: 2, bild: s => s ? gleis(GRAU) + gleisbogen() : gleisbogen(GRAU) + gleis() },
+  weiche2: { gleis: [[3, 1], [3, 0]], abzweig: 0, bild: s => s ? gleis(GRAU) + hoch(gleisbogen()) : hoch(gleisbogen(GRAU)) + gleis() },
+  bahnhof: { gleis: [[3, 1]], start: true, halt: true, bild: () => box(8, 6, 84, 22, C.gelb) + box(8, 0, 84, 8, T) + box(40, 10, 20, 14, C.rot) + gleis() },
+  depot: { gleis: [[3, 3]], start: true, bild: () => linie('M10 36V64M30 36V64', T, 5) + linie('M0 50H50', T, 7) + box(46, 18, 50, 66, C.rot) + box(46, 10, 50, 10, T) + box(46, 36, 20, 28, T) },
   tunnel: { gleis: [[3, 1]], bild: () => gleis(), drueber: `<path d="M22 86V46A28 28 0 0 1 78 46V86Z" fill="${T}"/>` + box(40, 8, 20, 10, C.rot) },
-  bruecke: { gleis: [[3, 1]], bild: () => box(0, 0, 100, 100, C.blau) + linie('M8 16H40M58 86H92', P, 5) + box(0, 30, 100, 40, P) + gleis() + box(0, 26, 100, 6, C.gelb) + box(0, 68, 100, 6, C.gelb) },
+  bruecke: { gleis: [[3, 1]], wasser: [[0, 2]], bild: () => MEERFELD + linie('M8 16H40M58 86H92', P, 5) + box(0, 30, 100, 40, P) + gleis() + box(0, 26, 100, 6, C.gelb) + box(0, 68, 100, 6, C.gelb) },
   uebergang: { gleis: [[3, 1]], strasse: [[0, 2]], bild: () => linie('M50 0V100', T, 40) + gleis() + linie('M30 50H70', P, 7) + linie('M50 36V64', P, 5) + box(14, 14, 8, 8, C.rot) + box(78, 78, 8, 8, C.rot) },
-  strasse: { strasse: [[3, 1]], bild: () => linie('M0 50H100', T, 40) + linie('M0 50H100', P, 4, strich) },
+  // Strasse
+  strasse: { strasse: [[3, 1]], bild: () => fahrbahn },
   skurve: { strasse: [[3, 2]], bild: () => linie(BOGEN, T, 40) + linie(BOGEN, P, 4, ' stroke-dasharray="12 14" stroke-dashoffset="6"') },
-  skreuz: { strasse: [[3, 1], [0, 2], [3, 0], [0, 1], [1, 2], [2, 3]], bild: () => linie('M0 50H100M50 0V100', T, 40) },
-  // Stadt und Landschaft: nochmals antippen wechselt die Ausführung
+  sdrei: { strasse: [[3, 1], [3, 2], [1, 2]], bild: () => linie('M0 50H100M50 50V100', T, 40) },
+  skreuz: { strasse: ALLE, bild: () => linie('M0 50H100M50 0V100', T, 40) },
+  zebra: { strasse: [[3, 1]], bild: () => linie('M0 50H100', T, 40) + [33, 43, 53, 63].map(y => box(36, y, 28, 5, P)).join('') + box(36, 20, 28, 6, C.gelb) + box(36, 74, 28, 6, C.gelb) },
+  parkplatz: { strasse: [[3, 3]], bild: () => linie('M0 50H40', T, 40) + box(34, 8, 60, 84, T) + linie('M54 8V38M74 8V38M54 62V92M74 62V92', P, 3) + box(58, 13, 12, 22, C.rot) + box(78, 66, 12, 22, C.gelb) + box(38, 66, 12, 22, C.blau) },
+  tankstelle: { strasse: [[3, 1]], bild: () => fahrbahn + box(16, 0, 68, 9, C.gelb) + box(28, 9, 7, 16, C.rot) + box(65, 9, 7, 16, C.rot) + box(46, 9, 8, 12, T) },
+  sbruecke: { strasse: [[3, 1]], wasser: [[0, 2]], bild: () => MEERFELD + linie('M8 12H40M58 90H92', P, 5) + fahrbahn + box(0, 24, 100, 6, C.gelb) + box(0, 70, 100, 6, C.gelb) },
+  // Wasser und Luft
+  wasser: { arten: 2, wasser: ALLE, bild: s => MEERFELD + (s ? '' : WELLEN) },
+  hafen: { wasser: ALLE, hafen: true, bild: () => MEERFELD + linie('M52 60H88M20 84H44', P, 5) + box(0, 0, 100, 22, GRAU) + box(22, 22, 10, 26, GRAU) + box(64, 2, 8, 16, C.rot) + box(64, 2, 26, 5, C.rot) + box(10, 5, 14, 12, C.gelb) + box(40, 5, 14, 12, C.rot) },
+  insel: { arten: 2, bild: s => MEERFELD + (s ? kreis(50, 52, 34, C.gruen) + kreis(40, 46, 11, C.gelb) + kreis(62, 60, 7, T) : kreis(50, 60, 30, C.gelb) + box(47, 26, 6, 34, T) + kreis(50, 24, 15, C.gruen)) },
+  leuchtturm: { arten: 1, bild: () => MEERFELD + box(24, 84, 52, 10, T) + poly('36,84 43,28 57,28 64,84', P) + poly('40.5,48 59.5,48 61.5,64 38.5,64', C.rot) + box(40, 14, 20, 14, C.gelb) + poly('36,14 50,2 64,14', T) },
+  flughafen: { arten: 1, luft: 'flugzeug', bild: () => box(0, 0, 100, 100, GRAU) + box(0, 28, 100, 44, T) + linie('M6 50H94', P, 4, strich) + box(8, 6, 16, 14, C.gelb) + stand(klein(FAHRZEUGE[7].bild(C.blau), 18, 18, .64)) },
+  heli: { arten: 1, luft: 'heli', bild: () => box(8, 8, 84, 84, T) + kreis(50, 50, 33, C.gelb) + linie('M40 36V64M60 36V64M40 50H60', T, 6) + stand(klein(FAHRZEUGE[8].bild(C.rot), 18, 18, .64)) },
+  rampe: { arten: 1, luft: 'rakete', bild: () => box(12, 86, 76, 8, T) + box(74, 16, 6, 70, C.rot) + linie('M56 36H74M56 62H74', C.rot, 4) + stand(klein(FAHRZEUGE[6].bild(C.rot), 10, 8, .8)) },
+  // Stadt: nochmals antippen wechselt die Ausführung
   haus: { arten: 3, bild: s => box(20, 46, 60, 42, C[['rot', 'blau', 'gelb'][s]]) + poly('10,46 50,12 90,46', T) + box(44, 62, 14, 26, P) },
   hochhaus: { arten: 3, bild: s => box(26, 8, 48, 80, C[['blau', 'rot', 'tinte'][s]]) + fenster([34, 54], [16, 32, 48, 64], 12, 9) },
+  laden: { arten: 3, bild: s => box(14, 36, 72, 52, C[['gelb', 'rot', 'blau'][s]]) + box(8, 26, 84, 12, T) + [8, 32, 56, 80].map(x => box(x, 26, 12, 12, P)).join('') + box(22, 50, 28, 22, P) + box(58, 52, 16, 36, T) },
+  schule: { arten: 1, bild: () => box(8, 42, 84, 46, C.gelb) + poly('34,42 50,16 66,42', C.rot) + kreis(50, 33, 5, P) + fenster([16, 72], [50, 68], 12, 10) + box(43, 62, 14, 26, T) },
+  spital: { arten: 1, bild: () => box(16, 16, 68, 72, T) + box(21, 21, 58, 67, P) + box(44, 28, 12, 34, C.rot) + box(33, 39, 34, 12, C.rot) + box(43, 70, 14, 18, T) },
+  kirche: { arten: 1, bild: () => box(14, 30, 22, 58, T) + poly('10,30 25,4 40,30', C.rot) + kreis(25, 46, 5, P) + box(36, 54, 50, 34, C.blau) + poly('36,54 61,32 86,54', T) + kreis(61, 68, 7, P) },
+  feuerwehr: { arten: 1, bild: () => box(70, 8, 14, 22, C.rot) + box(66, 4, 22, 6, T) + box(10, 36, 80, 52, C.rot) + box(10, 28, 80, 10, T) + box(18, 54, 28, 34, P) + box(54, 54, 28, 34, P) + linie('M18 66H46M54 66H82M18 77H46M54 77H82', C.rot, 2) },
   fabrik: { arten: 2, bild: s => box(70, 10, 12, 44, T) + poly('10,54 10,34 36,54 36,34 62,54', C[['rot', 'blau'][s]]) + box(10, 54, 80, 34, C[['rot', 'blau'][s]]) + fenster([20, 44, 68], [64], 12, 12) },
-  baum: { arten: 3, bild: s => box(46, 56, 8, 32, T) + [`<circle cx="50" cy="38" r="26" fill="${C.gruen}"/>`, poly('50,8 80,62 20,62', C.gruen), `<circle cx="34" cy="44" r="18" fill="${C.gruen}"/><circle cx="64" cy="38" r="22" fill="${C.gruen}"/>`][s] },
-  wasser: { arten: 2, bild: s => box(0, 0, 100, 100, C.blau) + (s ? '' : linie('M12 30H48M52 60H88M20 84H44', P, 5)) },
-  wiese: { arten: 3, bild: s => box(0, 0, 100, 100, C.gruen) + (s === 1 ? `<circle cx="28" cy="34" r="7" fill="${C.gelb}"/><circle cx="68" cy="62" r="7" fill="${C.gelb}"/><circle cx="40" cy="78" r="7" fill="${P}"/>` : s === 2 ? `<circle cx="50" cy="50" r="30" fill="${C.gelb}"/>` : '') },
+  kran: { arten: 1, bild: () => box(28, 82, 34, 8, T) + box(41, 16, 8, 68, C.gelb) + box(18, 16, 76, 7, C.gelb) + box(18, 23, 12, 12, T) + linie('M82 22V54', T, 3) + box(74, 54, 16, 12, C.rot) },
+  burg: { arten: 1, bild: () => box(49, 10, 3, 32, T) + poly('52,10 70,16 52,22', C.rot) + box(22, 42, 56, 46, GRAU) + [8, 70].map(x => box(x, 26, 22, 62, T) + box(x, 16, 6, 10, T) + box(x + 16, 16, 6, 10, T)).join('') + `<path d="M40 88V68A10 10 0 0 1 60 68V88Z" fill="${T}"/>` },
+  zelt: { arten: 1, bild: () => box(49, 4, 3, 16, T) + poly('52,4 68,9 52,14', C.blau) + poly('8,88 50,18 92,88', C.rot) + poly('36,88 50,18 64,88', C.gelb) + poly('43,88 50,62 57,88', T) },
+  spielplatz: { arten: 1, bild: () => box(4, 4, 92, 92, C.gelb) + linie('M18 84L30 22H70L82 84', T, 5) + linie('M42 22V58M58 22V58', T, 3) + box(38, 58, 24, 6, C.rot) + kreis(20, 20, 8, C.blau) },
+  // Natur
+  baum: { arten: 3, bild: s => box(46, 56, 8, 32, T) + [kreis(50, 38, 26, C.gruen), poly('50,8 80,62 20,62', C.gruen), kreis(34, 44, 18, C.gruen) + kreis(64, 38, 22, C.gruen)][s] },
+  wiese: { arten: 3, bild: s => box(0, 0, 100, 100, C.gruen) + (s === 1 ? kreis(28, 34, 7, C.gelb) + kreis(68, 62, 7, C.gelb) + kreis(40, 78, 7, P) : s === 2 ? kreis(50, 50, 30, C.gelb) : '') },
+  tier: { arten: 2, bild: s => box(0, 0, 100, 100, C.gruen) + (s ? box(34, 62, 6, 18, T) + box(58, 62, 6, 18, T) + kreis(48, 52, 21, P) + kreis(72, 44, 10, T)
+    : box(28, 62, 7, 20, T) + box(60, 62, 7, 20, T) + box(22, 38, 52, 28, P) + box(64, 28, 20, 20, P) + kreis(38, 50, 8, T) + kreis(58, 46, 5, T) + box(78, 40, 6, 8, C.rot)) },
+  feld: { arten: 3, bild: s => box(0, 0, 100, 100, s === 2 ? C.gruen : C.gelb) + (s === 1 ? [20, 50, 80].flatMap(y => [20, 50, 80].map(x => kreis(x, y, 6, C.rot))).join('') : linie('M0 20H100M0 40H100M0 60H100M0 80H100', s ? C.gelb : C.gruen, 5)) },
+  teich: { arten: 1, bild: () => box(0, 0, 100, 100, C.gruen) + `<ellipse cx="50" cy="52" rx="38" ry="28" fill="${C.blau}"/>` + kreis(36, 46, 7, C.gruen) + kreis(64, 60, 5, C.gruen) },
+  berg: { arten: 2, bild: s => s ? `<path d="M2 90A32 32 0 0 1 66 90Z" fill="${C.gruen}"/><path d="M40 90A29 24 0 0 1 98 90Z" fill="${T}"/>` : poly('4,90 50,10 96,90', T) + poly('50,22 61,42 53,37 47,44 40,40', P) },
+  fels: { arten: 2, bild: s => s ? kreis(34, 68, 20, GRAU) + kreis(66, 60, 26, T) : poly('12,86 26,44 54,28 82,52 90,86', GRAU) + poly('54,28 82,52 90,86 60,86', T) },
+  sand: { arten: 3, bild: s => box(0, 0, 100, 100, C.gelb) + (s === 1 ? box(48, 50, 4, 36, T) + `<path d="M20 52A30 30 0 0 1 80 52Z" fill="${C.rot}"/>` : s === 2 ? box(26, 30, 42, 24, C.blau) + kreis(72, 72, 9, C.rot) : '') },
+  windrad: { arten: 1, bild: () => box(47, 40, 6, 50, T) + `<g class="dreh">${box(46, 8, 8, 64, C.blau) + box(18, 36, 64, 8, C.blau)}</g>` + kreis(50, 40, 6, T) },
 };
-const TEILNAMEN = Object.keys(TEILE);
+const GRUPPEN = [
+  { name: 'Schiene', bild: () => gleis(), teile: ['gerade', 'kurve', 'weiche', 'weiche2', 'kreuzung', 'bahnhof', 'depot', 'tunnel', 'bruecke', 'uebergang'] },
+  { name: 'Strasse', bild: () => fahrbahn, teile: ['strasse', 'skurve', 'sdrei', 'skreuz', 'zebra', 'parkplatz', 'tankstelle', 'sbruecke'] },
+  { name: 'Wasser und Luft', bild: () => MEERFELD + klein(FAHRZEUGE[5].bild(C.gelb), 14, 14, .72), teile: ['wasser', 'hafen', 'insel', 'leuchtturm', 'flughafen', 'heli', 'rampe'] },
+  { name: 'Stadt', bild: () => TEILE.haus.bild(0), teile: ['haus', 'hochhaus', 'laden', 'schule', 'spital', 'kirche', 'feuerwehr', 'fabrik', 'kran', 'burg', 'zelt', 'spielplatz'] },
+  { name: 'Natur', bild: () => TEILE.baum.bild(0), teile: ['baum', 'wiese', 'tier', 'feld', 'teich', 'berg', 'fels', 'sand', 'windrad'] },
+];
 const BAU = { id: 'bauen', title: 'bauen', color: 'tinte', icon: box(10, 56, 80, 30, P) + box(20, 26, 26, 30, C.gelb) + poly('52,56 71,20 90,56', C.rot) };
 
 const bau = $('#bau'), brett = $('#brett'), palette = $('#teile');
-let B = { cur: 0, plots: [0, 1, 2, 3].map(() => Array(BW * BH).fill(null)) };
-try { const alt = JSON.parse(localStorage.getItem('raetselbuch-bau')); if (alt && alt.plots.length === 4 && alt.plots.every(p => p.length === BW * BH)) B = alt; } catch (e) {}
+let B = { cur: 0, plots: Array.from({ length: BPLAETZE }, () => Array(BW * BH).fill(null)) };
+// Gespeicherte Bauplätze laden; solche vom früheren Feld (12 × 8) kommen in die Mitte des grösseren
+try {
+  const alt = JSON.parse(localStorage.getItem('raetselbuch-bau'));
+  if (alt && Array.isArray(alt.plots)) {
+    alt.plots.slice(0, BPLAETZE).forEach((p, k) => {
+      if (!Array.isArray(p)) return;
+      if (p.length === BW * BH) B.plots[k] = p;
+      else if (p.length === 96) p.forEach((c, i) => { if (c) B.plots[k][(Math.floor(i / 12) + 1) * BW + i % 12 + 2] = c; });
+    });
+    B.cur = Math.max(0, Math.min(BPLAETZE - 1, alt.cur | 0));
+  }
+} catch (e) {}
 const bauSave = () => { try { localStorage.setItem('raetselbuch-bau', JSON.stringify(B)); } catch (e) {} };
-let werkzeug = 'gerade', faehrt = false, fahrer = [], bauLauf = 0;
+let werkzeug = 'gerade', gruppe = 0, faehrt = false, fahrer = [], bauLauf = 0, rueck = [];
 const feld = () => B.plots[B.cur];
 
 function seiten(c, m) { return c && TEILE[c[0]] && TEILE[c[0]][m] ? TEILE[c[0]][m].map(([a, b]) => [(a + c[1]) % 4, (b + c[1]) % 4]) : []; }
 function nachbar(i, s) { const x = i % BW + [0, 1, 0, -1][s], y = Math.floor(i / BW) + [-1, 0, 1, 0][s]; return x < 0 || y < 0 || x >= BW || y >= BH ? -1 : y * BW + x; }
 const offen = (i, m, s) => i >= 0 && seiten(feld()[i], m).some(p => p.includes(s));
-// Wohin geht es von der Einfahrtseite aus? Bevorzugt dorthin, wo es weitergeht.
+// Wohin geht es von der Einfahrtseite aus? Bevorzugt dorthin, wo es weitergeht; Schiffe halten meist den Kurs.
 function ausfahrt(i, m, ein) {
-  const c = feld()[i];
+  const c = feld()[i], d = TEILE[c[0]];
   let aus = seiten(c, m).filter(p => p.includes(ein)).map(p => p[0] === ein ? p[1] : p[0]);
-  if (TEILE[c[0]].weiche && ein === (3 + c[1]) % 4) aus = [((c[2] ? 2 : 1) + c[1]) % 4];
-  const gut = aus.filter(s => offen(nachbar(i, s), m, (s + 2) % 4));
+  if (m === 'gleis' && d.abzweig != null && ein === (3 + c[1]) % 4) aus = [((c[2] ? d.abzweig : 1) + c[1]) % 4];
+  const gut = aus.filter(s => s !== ein && offen(nachbar(i, s), m, (s + 2) % 4)), voraus = (ein + 2) % 4;
+  if (m === 'wasser' && gut.includes(voraus) && Math.random() < .75) return voraus;
   const wahl = gut.length ? gut : aus;
   return wahl.length ? wahl[rnd(wahl.length)] : -1;
 }
 const MITTE = [[50, 0], [100, 50], [50, 100], [0, 50]];
 function punkt(a, b, t) {
   const [x1, y1] = MITTE[a], [x2, y2] = MITTE[b];
+  if (a === b) { const k = (1 - Math.abs(1 - 2 * t)) * .9; return [x1 + (50 - x1) * k, y1 + (50 - y1) * k]; } // Sackgasse: hinein und wieder hinaus
   if ((a + 2) % 4 === b) return [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t];
   // Bogen um die gemeinsame Ecke
   const ex = a % 2 ? x1 : x2, ey = a % 2 ? y2 : y1, w1 = Math.atan2(y1 - ey, x1 - ex);
@@ -590,16 +650,23 @@ function zeichneBrett() {
     teile += `<g transform="${t}">${d.bild(d.arten ? c[1] % d.arten : c[2])}</g>`;
     if (d.drueber) drueber += `<g transform="${t}">${d.drueber}</g>`;
   });
-  brett.innerHTML = svg(box(0, 0, BW * 100, BH * 100, '#fff') + linie(raster, '#e4e1d6', 2) + teile + '<g id="fahrer"></g>' + drueber + `<rect width="${BW * 100}" height="${BH * 100}" fill="none" stroke="${T}" stroke-width="6"/>`, '', `-3 -3 ${BW * 100 + 6} ${BH * 100 + 6}`);
+  brett.innerHTML = svg(box(0, 0, BW * 100, BH * 100, '#fff') + linie(raster, '#e4e1d6', 2) + teile + '<g id="fahrer"></g>' + drueber + '<g id="flieger"></g>' + `<rect width="${BW * 100}" height="${BH * 100}" fill="none" stroke="${T}" stroke-width="6"/>`, '', `-3 -3 ${BW * 100 + 6} ${BH * 100 + 6}`);
+}
+function zeichnePalette() {
+  $('#gruppen').innerHTML = GRUPPEN.map((g, i) => `<button data-g="${i}" class="${i === gruppe ? 'sel' : ''}" aria-label="${g.name}">${svg(g.bild())}</button>`).join('');
+  $('#stuecke').innerHTML = GRUPPEN[gruppe].teile.map(t => `<button data-t="${t}" aria-label="${t}">${svg(TEILE[t].bild(0) + (TEILE[t].drueber || ''))}</button>`).join('') + `<button data-t="weg" aria-label="entfernen">${svg(ICON.weg)}</button>`;
 }
 function zeichneLeiste() {
   $('#plaetze').innerHTML = B.plots.map((p, i) => `<button class="btn${i === B.cur ? ' sel' : ''}" data-i="${i}" aria-label="Bauplatz ${i + 1}">${i + 1}</button>`).join('');
   $('#los').innerHTML = svg(faehrt ? box(22, 22, 56, 56, P) : ICON.los);
   $('#los').classList.toggle('stop', faehrt);
   palette.classList.toggle('aus', faehrt);
-  palette.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.t === werkzeug));
+  brett.classList.toggle('faehrt', faehrt);
+  palette.querySelectorAll('#stuecke button').forEach(b => b.classList.toggle('sel', b.dataset.t === werkzeug));
 }
 
+// Rückgängig: vor jedem Strich wird der Bauplatz gemerkt
+function merke() { const s = JSON.stringify(feld()); if (rueck[rueck.length - 1] !== s) { rueck.push(s); if (rueck.length > 40) rueck.shift(); } }
 // Setzen: leeres oder anderes Feld bekommt das Teil; dasselbe Teil nochmals antippen dreht es bzw. wechselt die Ausführung
 function setze(i, neu) {
   const f = feld(), c = f[i];
@@ -608,38 +675,86 @@ function setze(i, neu) {
   else f[i] = [werkzeug, 0, 0];
   tone(werkzeug === 'weg' ? 300 : 520, 0, .05); bauSave(); zeichneBrett();
 }
+function ort(e) { return new DOMPoint(e.clientX, e.clientY).matrixTransform(brett.firstChild.getScreenCTM().inverse()); }
 function zelle(e) {
-  const s = brett.firstChild, q = new DOMPoint(e.clientX, e.clientY).matrixTransform(s.getScreenCTM().inverse());
-  const x = Math.floor(q.x / 100), y = Math.floor(q.y / 100);
+  const q = ort(e), x = Math.floor(q.x / 100), y = Math.floor(q.y / 100);
   return x < 0 || y < 0 || x >= BW || y >= BH ? -1 : y * BW + x;
 }
 let zieht = false, letzte = -1;
 brett.addEventListener('pointerdown', e => {
   const i = zelle(e);
   if (i < 0) return;
-  if (faehrt) { // während der Fahrt stellt Antippen die Weichen
-    const c = feld()[i];
-    if (c && TEILE[c[0]].weiche) { c[2] = c[2] ? 0 : 1; tone(600, 0, .06); bauSave(); zeichneBrett(); zeichneFahrer(); }
+  if (faehrt) { // während der Fahrt: Weichen stellen, Fahrzeuge hupen und hüpfen beim Antippen
+    const c = feld()[i], q = ort(e), nah = fahrer.find(v => Math.hypot(v.x - q.x, v.y - q.y) < 70);
+    if (c && TEILE[c[0]] && TEILE[c[0]].abzweig != null) { c[2] = c[2] ? 0 : 1; tone(600, 0, .06); bauSave(); zeichneBrett(); zeichneFahrer(); }
+    else if (nah) { nah.hupf = .4; tone(nah.m === 'gleis' ? 392 : 494, 0, .12, 'square', .06); tone(nah.m === 'gleis' ? 392 : 494, .16, .2, 'square', .06); }
     return;
   }
-  zieht = true; letzte = i; setze(i, true);
+  merke(); zieht = true; letzte = i; setze(i, true);
 });
 brett.addEventListener('pointermove', e => { if (!zieht || faehrt) return; const i = zelle(e); if (i >= 0 && i !== letzte) { letzte = i; setze(i, false); } });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => brett.addEventListener(n, () => { zieht = false; }));
 
-// Fahren: an jedem Bahnhof startet eine Lok (sonst eine auf dem ersten Gleis), auf den Strassen bis zu zwei Autos
+// Fahren: Züge mit Wagen ab Bahnhof und Depot, Autos auf den Strassen, Schiffe auf dem Wasser, Flieger ab Flughafen, Landeplatz und Rampe
+const WAGEN = (c, k) => box(6, 40, 88, 30, c) + (k % 2 ? box(18, 28, 26, 12, C.gelb) + box(52, 24, 24, 16, T) : box(14, 46, 16, 12, P) + box(42, 46, 16, 12, P) + box(70, 46, 16, 12, P)) + box(0, 60, 6, 5, T) + box(94, 60, 6, 5, T) + rad(28, 76, 9) + rad(72, 76, 9);
+// [Fahrzeug, Farbe, zeigt nach links, Tempo]
+const AUTOS = [[0, 'rot', false, 2.3], [1, 'gelb', false, 1.8], [3, 'gruen', false, 1.6], [0, 'blau', false, 2.6], [4, 'gruen', true, 1.2], [9, 'rot', false, 1.4]];
+const BOOTE = [[5, 'gelb', 1.1], [10, 'rot', .9], [5, 'rot', 1.3]];
+const bildAn = (x, y, bild, s, spiegeln, unten) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><g transform="translate(${-50 * s} ${-(unten ? 69 : 50) * s}) scale(${s.toFixed(3)})"><g${spiegeln ? ' transform="translate(100 0) scale(-1 1)"' : ''}>${bild}</g></g></g>`;
 function zeichneFahrer() {
-  const g = brett.querySelector('#fahrer');
+  const g = brett.querySelector('#fahrer'), l = brett.querySelector('#flieger');
   if (!g) return;
-  g.innerHTML = fahrer.map(v => `<g transform="translate(${v.x} ${v.y})"><g transform="translate(-32 -44) scale(.64)"><g${v.rechts === v.linksbild ? ' transform="translate(100 0) scale(-1 1)"' : ''}>${v.bild}</g></g></g>`).join('');
+  let boden = '', luft = '';
+  fahrer.forEach(v => {
+    const hupf = v.hupf > 0 ? -18 * Math.sin(Math.PI * (1 - v.hupf / .4)) : 0, spiegeln = v.rechts === v.linksbild;
+    if (v.m === 'luft') { if (!v.weg) luft += bildAn(v.x, v.y + hupf, v.bild, v.s, v.fest ? false : spiegeln, false); return; }
+    (v.wg || []).forEach((w, k) => { boden += bildAn(w[0], w[1], WAGEN(v.farbe, k), .64, false, true); });
+    boden += bildAn(v.x, v.y + hupf, v.bild, .64, spiegeln, true);
+  });
+  g.innerHTML = boden; l.innerHTML = luft;
+}
+function fliege(v, dt) {
+  v.zeit += dt;
+  const z = v.zeit;
+  if (v.art === 'flugzeug') { // startet nach rechts, kommt von links zurück und landet
+    const L = BW * 100 + 240, s = Math.max(0, Math.min(L, (z - 1.5) * 330)), h = Math.sin(Math.PI * s / L);
+    v.x = v.hx + s; if (v.x > BW * 100 + 120) v.x -= L;
+    v.y = v.hy - 60 * h; v.s = .64 + .4 * h; v.rechts = true;
+    if (z > 1.5 + L / 330 + 2) v.zeit = 0;
+  } else if (v.art === 'heli') { // dreht eine Runde über dem Bauplatz
+    const a = Math.max(0, Math.min(1, (z - 1.2) / 7)) * 2 * Math.PI, rx = v.hx > BW * 50 ? -1 : 1, ry = v.hy < 330 ? 1 : -1;
+    v.x = v.hx + rx * 300 * Math.sin(a); v.y = v.hy + ry * 110 * (1 - Math.cos(a)); v.s = .64 + .15 * (1 - Math.cos(a));
+    if (a > 0 && a < 2 * Math.PI) v.rechts = rx * Math.cos(a) > 0;
+    if (z > 1.2 + 7 + 1.5) v.zeit = 0;
+  } else { // Rakete: steigt auf, ist kurz weg und landet wieder
+    const tr = Math.sqrt((v.hy + 200) / 220), u = z - 2;
+    const hoehe = u < 0 ? 0 : u < tr ? 220 * u * u : u < tr + 1.5 ? -1 : u < 2 * tr + 1.5 ? 220 * (2 * tr + 1.5 - u) ** 2 : 0;
+    v.weg = hoehe < 0; v.y = v.hy - Math.max(0, hoehe);
+    if (u > 2 * tr + 1.5) v.zeit = 0;
+  }
 }
 function losfahren() {
   const f = feld(), mit = m => f.map((c, i) => seiten(c, m).length ? i : -1).filter(i => i >= 0);
-  const gleise = mit('gleis'), strassen = mit('strasse'), bahnhoefe = gleise.filter(i => f[i][0] === 'bahnhof').slice(0, 3);
-  const neu = (i, m, bild, linksbild) => { const ein = seiten(f[i], m)[0][0]; return { i, m, ein, aus: ausfahrt(i, m, ein), t: .5, bild, linksbild, rechts: true, x: 0, y: 0 }; };
-  fahrer = (bahnhoefe.length ? bahnhoefe : gleise.slice(0, 1)).map((i, k) => neu(i, 'gleis', FAHRZEUGE[2].bild(C[['blau', 'rot', 'gruen'][k]]), true));
-  if (strassen.length) fahrer.push(neu(strassen[0], 'strasse', FAHRZEUGE[0].bild(C.rot), false));
-  if (strassen.length > 5) fahrer.push(neu(strassen[strassen.length - 1], 'strasse', FAHRZEUGE[1].bild(C.gelb), false));
+  const verteilt = (a, n) => Array.from({ length: n }, (_, k) => a[Math.floor(k * a.length / n)]);
+  const gleise = mit('gleis'), strassen = mit('strasse'), starts = gleise.filter(i => TEILE[f[i][0]].start).slice(0, 4);
+  const neu = (i, m, bild, linksbild, tempo) => { const ein = seiten(f[i], m)[0][0]; return { i, m, ein, aus: ausfahrt(i, m, ein), t: .5, bild, linksbild, tempo, rechts: true, x: i % BW * 100 + 50, y: Math.floor(i / BW) * 100 + 50 }; };
+  fahrer = (starts.length ? starts : gleise.slice(0, 1)).map((i, k) => {
+    const farbe = C[['blau', 'rot', 'gruen', 'gelb'][k]];
+    return Object.assign(neu(i, 'gleis', FAHRZEUGE[2].bild(farbe), true, 1.9), { farbe, wagen: 2, spur: [], wg: [], pfad: [i] });
+  });
+  if (strassen.length) verteilt(strassen, Math.min(AUTOS.length, 1 + Math.floor(strassen.length / 6))).forEach((i, k) => { const [n, farbe, links, tempo] = AUTOS[k]; fahrer.push(neu(i, 'strasse', FAHRZEUGE[n].bild(C[farbe]), links, tempo)); });
+  // Schiffe brauchen offenes Wasser: Felder mit mindestens einem Wassernachbarn, Häfen zuerst
+  const see = mit('wasser').filter(i => TEILE[f[i][0]].wasser === ALLE && [0, 1, 2, 3].some(s => offen(nachbar(i, s), 'wasser', (s + 2) % 4)));
+  const haefen = see.filter(i => TEILE[f[i][0]].hafen);
+  if (see.length >= 2) [...haefen, ...verteilt(see, 3)].slice(0, Math.min(BOOTE.length, 1 + Math.floor(see.length / 8))).forEach((i, k) => { const [n, farbe, tempo] = BOOTE[k]; fahrer.push(neu(i, 'wasser', FAHRZEUGE[n].bild(C[farbe]), false, tempo)); });
+  const zahl = {};
+  f.forEach((c, i) => {
+    const art = c && TEILE[c[0]] && TEILE[c[0]].luft;
+    if (!art || (zahl[art] = (zahl[art] || 0) + 1) > 2) return;
+    const hx = i % BW * 100 + 50, hy = Math.floor(i / BW) * 100 + (art === 'rakete' ? 48 : 50);
+    fahrer.push({ m: 'luft', art, hx, hy, x: hx, y: hy, zeit: -zahl[art] * 1.5 + 1.5 - (art === 'heli' ? .6 : 0), rechts: true, fest: art === 'rakete', linksbild: art === 'heli', s: art === 'rakete' ? .8 : .64,
+      bild: FAHRZEUGE[{ flugzeug: 7, heli: 8, rakete: 6 }[art]].bild(art === 'flugzeug' ? C.blau : C.rot) });
+  });
   if (!fahrer.length) { no(); wobble(brett); return; }
   faehrt = true; zeichneLeiste(); tone(392, 0, .18, 'triangle', .1); tone(392, .25, .3, 'triangle', .1);
   const lauf = ++bauLauf;
@@ -647,14 +762,23 @@ function losfahren() {
   const bild = jetzt => {
     if (lauf !== bauLauf || !faehrt) return;
     const dt = Math.min(.1, (jetzt - zuvor) / 1000); zuvor = jetzt;
+    const zuege = fahrer.filter(v => v.m === 'gleis');
     fahrer.forEach(v => {
-      if (v.aus < 0) { [v.x, v.y] = [v.i % BW * 100 + 50, Math.floor(v.i / BW) * 100 + 50]; return; }
-      v.t += dt * (v.m === 'gleis' ? 1.9 : 2.3);
+      if (v.hupf > 0) v.hupf -= dt;
+      if (v.m === 'luft') return fliege(v, dt);
+      if (v.aus < 0) return;
+      if (v.halt > 0) { v.halt -= dt; return; }
+      const zuvorT = v.t;
+      v.t += dt * v.tempo;
+      // Züge halten an jedem Bahnhof kurz an
+      if (v.m === 'gleis' && zuvorT < .5 && v.t >= .5 && TEILE[f[v.i][0]].halt) { v.t = .5; v.halt = 1.3; tone(330, 0, .12, 'triangle', .05); }
       while (v.t >= 1) {
+        const n = nachbar(v.i, v.aus), weiter = offen(n, v.m, (v.aus + 2) % 4);
+        // Autos warten vor dem Bahnübergang, solange ein Zug darauf ist
+        if (v.m === 'strasse' && weiter && f[n][0] === 'uebergang' && zuege.some(z => z.pfad.includes(n))) { v.t = .999; break; }
         v.t -= 1;
-        const n = nachbar(v.i, v.aus);
         // Geht es weiter, ins nächste Feld; sonst am Ende wenden
-        if (offen(n, v.m, (v.aus + 2) % 4)) { v.i = n; v.ein = (v.aus + 2) % 4; } else v.ein = v.aus;
+        if (weiter) { v.i = n; v.ein = (v.aus + 2) % 4; if (v.pfad) { v.pfad.unshift(n); v.pfad.length = Math.min(v.pfad.length, 3); } } else v.ein = v.aus;
         v.aus = ausfahrt(v.i, v.m, v.ein);
         if (v.aus < 0) break;
       }
@@ -662,6 +786,15 @@ function losfahren() {
       const [px, py] = punkt(v.ein, v.aus, v.t), x = v.i % BW * 100 + px, y = Math.floor(v.i / BW) * 100 + py;
       if (Math.abs(x - v.x) > .5) v.rechts = x > v.x;
       v.x = x; v.y = y;
+      if (v.wagen) { // die Wagen folgen der Spur der Lok in festem Abstand
+        v.spur.unshift([x, y]); if (v.spur.length > 260) v.spur.pop();
+        v.wg = [];
+        let weg = 0, k = 1;
+        for (let j = 1; j < v.spur.length && k <= v.wagen; j++) {
+          weg += Math.hypot(v.spur[j][0] - v.spur[j - 1][0], v.spur[j][1] - v.spur[j - 1][1]);
+          if (weg >= k * 62) { v.wg.push(v.spur[j]); k++; }
+        }
+      }
     });
     zeichneFahrer();
     requestAnimationFrame(bild);
@@ -670,21 +803,34 @@ function losfahren() {
 }
 function anhalten() { faehrt = false; bauLauf++; fahrer = []; zeichneFahrer(); zeichneLeiste(); }
 
-palette.innerHTML = TEILNAMEN.map(t => `<button data-t="${t}" aria-label="${t}">${svg(TEILE[t].bild(0) + (TEILE[t].drueber || ''))}</button>`).join('') + `<button data-t="weg" aria-label="entfernen">${svg(ICON.weg)}</button>`;
-palette.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || faehrt) return; werkzeug = b.dataset.t; tone(520, 0, .05); zeichneLeiste(); });
-$('#plaetze').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; anhalten(); B.cur = +b.dataset.i; bauSave(); zeichneBrett(); zeichneLeiste(); });
+palette.innerHTML = '<div id="gruppen"></div><div id="stuecke"></div>';
+palette.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || faehrt) return;
+  if (b.dataset.g != null) { gruppe = +b.dataset.g; werkzeug = GRUPPEN[gruppe].teile[0]; zeichnePalette(); } else werkzeug = b.dataset.t;
+  tone(520, 0, .05); zeichneLeiste();
+});
+$('#plaetze').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; anhalten(); B.cur = +b.dataset.i; rueck = []; bauSave(); zeichneBrett(); zeichneLeiste(); });
 $('#los').addEventListener('click', () => { if (faehrt) anhalten(); else losfahren(); });
+$('#zurueck').innerHTML = svg(linie('M30 40H62A20 20 0 0 1 62 80H34', T, 9) + poly('8,40 34,20 34,60', T));
+$('#zurueck').addEventListener('click', () => {
+  if (faehrt) return;
+  const jetzt = JSON.stringify(feld());
+  while (rueck.length && rueck[rueck.length - 1] === jetzt) rueck.pop();
+  if (!rueck.length) { no(); return; }
+  B.plots[B.cur] = JSON.parse(rueck.pop()); tone(300, 0, .05); bauSave(); zeichneBrett();
+});
 // Leeren braucht zwei Antipper, damit nichts aus Versehen verschwindet
 let leerenBereit = 0;
 $('#leeren').innerHTML = svg(box(20, 30, 60, 58, T) + box(12, 16, 76, 10, T) + box(40, 6, 20, 10, T));
 $('#leeren').addEventListener('click', e => {
   const b = e.currentTarget;
   if (Date.now() - leerenBereit > 2500) { leerenBereit = Date.now(); b.classList.add('sicher'); setTimeout(() => b.classList.remove('sicher'), 2500); return; }
-  leerenBereit = 0; b.classList.remove('sicher'); anhalten(); B.plots[B.cur] = Array(BW * BH).fill(null); bauSave(); zeichneBrett(); no();
+  leerenBereit = 0; b.classList.remove('sicher'); anhalten(); merke(); B.plots[B.cur] = Array(BW * BH).fill(null); bauSave(); zeichneBrett(); no();
 });
 $('#bauheim').innerHTML = svg(ICON.heim);
 $('#bauheim').addEventListener('click', () => { anhalten(); bau.hidden = true; home.hidden = false; buildMap(); });
-function openBau() { home.hidden = true; bau.hidden = false; zeichneBrett(); zeichneLeiste(); }
+function openBau() { home.hidden = true; bau.hidden = false; zeichnePalette(); zeichneBrett(); zeichneLeiste(); }
 
 /* ---------- Weltkarte: Land antippen, Name und Hauptstadt werden gezeigt und gesagt ---------- */
 const WELTK = { id: 'welt', title: 'weltkarte', color: 'blau', icon: `<circle cx="50" cy="50" r="40" fill="${P}"/><path d="M50 10A40 40 0 0 0 50 90A22 40 0 0 1 50 10Z" fill="${C.gelb}"/>` + box(10, 47, 80, 6, T) };

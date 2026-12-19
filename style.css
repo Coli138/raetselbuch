@@ -150,9 +150,17 @@ b { font-weight: 700; }
 
 /* ---------- Bauen ---------- */
 #brett { flex: 1; min-height: 0; padding: 1.5vmin; touch-action: none; }
-#teile { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 1vmin; padding: 1.5vmin 2vmin calc(1.5vmin + env(safe-area-inset-bottom)); border-top: var(--line) solid var(--ink); }
+#teile { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1vmin; padding: 1.2vmin 2vmin calc(1.2vmin + env(safe-area-inset-bottom)); border-top: var(--line) solid var(--ink); }
+#gruppen, #stuecke { display: flex; flex-wrap: wrap; justify-content: center; gap: 1vmin; }
 #teile button { --s: min(8.4vmin, calc((100vw - 4vmin) / 10 - 1vmin)); width: var(--s); height: var(--s); border: .4vmin solid var(--soft); background: #fff; }
-#teile button.sel { border-color: var(--ink); outline: .9vmin solid var(--yellow); outline-offset: -1.3vmin; }
+#gruppen button { width: calc(var(--s) * 1.7); height: calc(var(--s) * .72); padding: .5vmin; }
+#gruppen button.sel { border-color: var(--ink); background: var(--yellow); }
+#stuecke button.sel { border-color: var(--ink); outline: .9vmin solid var(--yellow); outline-offset: -1.3vmin; }
+#plaetze { gap: .8vmin; }
+#plaetze .btn { min-width: 6.4vmin; padding: 0; }
+#brett.faehrt .nurstand { display: none; }
+#brett .dreh { transform-box: fill-box; transform-origin: center; animation: dreh 5s linear infinite; }
+@keyframes dreh { to { transform: rotate(360deg); } }
 #teile.aus { opacity: .3; }
 #plaetze .btn.sel { background: var(--ink); color: var(--bg); }
 #bau .go { background: var(--green); border-color: var(--green); }

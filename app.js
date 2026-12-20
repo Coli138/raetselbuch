@@ -750,7 +750,8 @@ function losfahren() {
   const zahl = {};
   f.forEach((c, i) => {
     const art = c && TEILE[c[0]] && TEILE[c[0]].luft;
-    if (!art || (zahl[art] = (zahl[art] || 0) + 1) > 2) return;
+    if (!art) return;
+    zahl[art] = (zahl[art] || 0) % 6 + 1; // jeder Platz fliegt, gestaffelt in Sechsergruppen
     const hx = i % BW * 100 + 50, hy = Math.floor(i / BW) * 100 + (art === 'rakete' ? 48 : 50);
     fahrer.push({ m: 'luft', art, hx, hy, x: hx, y: hy, zeit: -zahl[art] * 1.5 + 1.5 - (art === 'heli' ? .6 : 0), rechts: true, fest: art === 'rakete', linksbild: art === 'heli', s: art === 'rakete' ? .8 : .64,
       bild: FAHRZEUGE[{ flugzeug: 7, heli: 8, rakete: 6 }[art]].bild(art === 'flugzeug' ? C.blau : C.rot) });
